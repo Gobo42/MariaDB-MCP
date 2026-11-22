@@ -42,7 +42,7 @@ mariadb-mcp check --config CONFIG_DIR/mcp.json
 mariadb-mcp serve --config CONFIG_DIR/mcp.json
 ```
 
-Replace CONFIG_DIR with a prepared mode-0700 directory and OWNER with your login
+Replace CONFIG_DIR with a prepared mode-0750 config directory and OWNER with your login
 name. Credential preparation prompts without echo, requires at least 12 password
 characters, and writes a new mode-0600 file without replacement. Initialize an
 empty state directory once. Reruns refuse existing state. The check command
@@ -98,3 +98,16 @@ Existing flat version-1 configurations remain supported. See
 preserves credentials and existing grants. External token issuers remain unsupported. Optional standards-based OIDC
 sign-in retains the built-in scope and token layer; see
 [Configure external OIDC sign-in](docs/oidc-sign-in.md).
+
+## Configuration permissions
+
+Use mode `0750` for non-secret configuration directories and mode `0640` for mcp.json,
+apps.d definitions and connection JSON. Legacy `0700` directories and `0600` config files
+remain accepted. Credential files must remain `0600`, including OAuth login/client
+credentials; credential directories may remain `0700`. OAuth state is explicitly
+protected: its token directory remains `0700` and state/lock files remain `0600`.
+Symlinks, group-write/execute and other-user access are refused.
+
+The directory helper classifies mcp.json, apps.d and connections as non-secret;
+it keeps unclassified files private so custom-named credentials are not exposed.
+Review directory migrations before applying them to an existing deployment.

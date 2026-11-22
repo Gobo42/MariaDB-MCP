@@ -54,9 +54,13 @@ def main():
     dist = root / "dist"
     if dist.is_symlink():
         raise SystemExit("Refusing a symlinked distribution directory")
-    dist.mkdir(exist_ok=True)
+    new_dist = not dist.exists()
+    dist.mkdir(mode=0o750, exist_ok=True)
+    if new_dist:
+        dist.chmod(0o750)
     with tempfile.TemporaryDirectory(prefix="mariadb-mcp-release-", dir="/build/tmp") as temporary:
         work = Path(temporary)
+        work.chmod(0o750)
         release = work / PROJECT
         (release / "bin").mkdir(parents=True)
         subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
@@ -74,6 +78,9 @@ def main():
             destination = release / source.relative_to(root)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
+        (release / "bin/mariadb-mcp").chmod(0o755)
+        for directory in [release, *(p for p in release.rglob("*") if p.is_dir())]:
+            directory.chmod(0o700 if directory.name == "credentials" else 0o750)
         timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         name = f"{PROJECT}-linux-amd64-{timestamp}.tar.gz"
         archive = work / name

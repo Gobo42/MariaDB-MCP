@@ -45,10 +45,20 @@ prepare_directories(){
  for path in "$config_dir" "$state_dir"; do
   while IFS= read -r -d '' entry; do
    chown --no-dereference mcpagent:mcpagent -- "$entry"
-   if [[ -d $entry ]]; then chmod 700 -- "$entry"; else chmod 600 -- "$entry"; fi
+   if [[ -d $entry ]]; then
+    case "$entry" in
+     "$state_dir"|"$state_dir/"*|*/credentials|*/credentials/*) chmod 700 -- "$entry" ;;
+     *) chmod 750 -- "$entry" ;;
+    esac
+   else
+    case "$entry" in
+     "$config_dir/mcp.json"|"$config_dir/apps.d/"*|"$config_dir/connections/"*) chmod 640 -- "$entry" ;;
+     *) chmod 600 -- "$entry" ;;
+    esac
+   fi
   done < <(find -P "$path" -print0)
  done
- printf 'MariaDB MCP directories and existing files now have private mcpagent permissions.\n'
+ printf 'MariaDB MCP config is group-readable; credentials, unclassified files and OAuth token state remain protected.\n'
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
  if [[ $# == 1 && $1 == --help ]]; then

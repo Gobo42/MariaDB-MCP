@@ -19,12 +19,17 @@ prepare_directories
     self.assertEqual(self.run_script(str(config)+suffix,str(state)+suffix,root).returncode,0)
     credential=config/"credentials"/"app.json";token=state/"oauth-state.json"
     credential.write_text("credential-sentinel");token.write_text("token-sentinel")
+    public=config/"apps.d"/"app.json";public.write_text("config-sentinel")
+    unclassified=config/"custom-login.json";unclassified.write_text("secret-sentinel")
     os.chmod(credential,0o644);os.chmod(token,0o644)
     self.assertEqual(self.run_script(str(config)+suffix,str(state)+suffix,root).returncode,0)
     self.assertEqual(credential.read_text(),"credential-sentinel");self.assertEqual(token.read_text(),"token-sentinel")
-    for path in (config,state,config/"apps.d",config/"connections",config/"credentials"):
+    for path in (config,config/"apps.d",config/"connections"):
+     self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o750)
+    for path in (state,config/"credentials"):
      self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o700)
-    for path in (credential,token):self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o600)
+    for path in (credential,token,unclassified):self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o600)
+    self.assertEqual(stat.S_IMODE(public.stat().st_mode),0o640)
  def test_relative_nonexistent_and_existing_paths(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=pathlib.Path(tmp)

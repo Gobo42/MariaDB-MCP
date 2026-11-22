@@ -388,7 +388,7 @@ func loadRegistry(file string) (*Registry, error) {
 	if s.AppsDirectory, e = resolve(file, s.AppsDirectory, true); e != nil {
 		return nil, e
 	}
-	if _, e = privateDir(s.AppsDirectory); e != nil {
+	if _, e = configDir(s.AppsDirectory); e != nil {
 		return nil, e
 	}
 	if s.OAuth.CredentialsFile, e = resolve(file, s.OAuth.CredentialsFile, false); e != nil {
@@ -418,7 +418,7 @@ func loadRegistry(file string) (*Registry, error) {
 		}
 		path := filepath.Join(s.AppsDirectory, entry.Name())
 		a := &App{}
-		if e = readJSON(path, a); e != nil {
+		if e = readConfigJSON(path, a); e != nil {
 			return nil, e
 		}
 		if e = a.validate(); e != nil {
@@ -446,7 +446,7 @@ func loadRegistry(file string) (*Registry, error) {
 			return nil, errConfig
 		}
 		conns[a.ConnectionFile] = true
-		if e = readJSON(a.ConnectionFile, &a.connection); e != nil {
+		if e = readConfigJSON(a.ConnectionFile, &a.connection); e != nil {
 			return nil, e
 		}
 		if !filepath.IsAbs(a.connection.Socket) || strings.ContainsRune(a.connection.Socket, 0) || !sqlIdentifier(a.connection.Database) {

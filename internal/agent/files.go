@@ -66,13 +66,15 @@ func resolve(file, ref string, dir bool) (string, error) {
 	}
 	return normalizeFile(ref)
 }
-func privateDir(p string) (string, error) {
+func privateDir(p string) (string, error) { return checkedDir(p, false) }
+func configDir(p string) (string, error)  { return checkedDir(p, true) }
+func checkedDir(p string, groupReadable bool) (string, error) {
 	p, e := normalizeDir(p)
 	if e != nil {
 		return "", e
 	}
 	m, e := os.Lstat(p)
-	if e != nil || !m.IsDir() || m.Mode().Perm() != 0700 {
+	if e != nil || !m.IsDir() || !allowedMode(m.Mode().Perm(), 0700, 0750, groupReadable) {
 		return "", errConfig
 	}
 	return p, nil
@@ -112,7 +114,7 @@ func createPrivate(p string, b []byte) error {
 	if e != nil {
 		return e
 	}
-	parent, e := privateDir(filepath.Dir(p))
+	parent, e := configDir(filepath.Dir(p))
 	if e != nil {
 		return e
 	}
@@ -129,12 +131,13 @@ func createPrivate(p string, b []byte) error {
 	}
 	return syncDir(parent)
 }
-func readPrivate(p string, max int) ([]byte, error) {
+func readPrivate(p string, max int) ([]byte, error) { return readProtected(p, max, false) }
+func readProtected(p string, max int, groupReadable bool) ([]byte, error) {
 	p, e := normalizeFile(p)
 	if e != nil {
 		return nil, e
 	}
-	if _, e = privateDir(filepath.Dir(p)); e != nil {
+	if _, e = configDir(filepath.Dir(p)); e != nil {
 		return nil, e
 	}
 	f, e := openFile(p, syscall.O_RDONLY)
@@ -143,7 +146,7 @@ func readPrivate(p string, max int) ([]byte, error) {
 	}
 	defer f.Close()
 	m, e := f.Stat()
-	if e != nil || !m.Mode().IsRegular() || m.Mode().Perm() != 0600 || m.Size() > int64(max) {
+	if e != nil || !m.Mode().IsRegular() || !allowedMode(m.Mode().Perm(), 0600, 0640, groupReadable) || m.Size() > int64(max) {
 		return nil, errConfig
 	}
 	b, e := io.ReadAll(io.LimitReader(f, int64(max)+1))
@@ -243,8 +246,10 @@ func decode(b []byte, v any) error {
 	}
 	return nil
 }
-func readJSON(p string, v any) error {
-	b, e := readPrivate(p, 1048576)
+func readJSON(p string, v any) error       { return readJSONMode(p, v, false) }
+func readConfigJSON(p string, v any) error { return readJSONMode(p, v, true) }
+func readJSONMode(p string, v any, groupReadable bool) error {
+	b, e := readProtected(p, 1048576, groupReadable)
 	if e != nil {
 		return e
 	}
@@ -342,4 +347,8 @@ func typedJSON(value any, typ reflect.Type) error {
 		}
 	}
 	return nil
+}
+
+func allowedMode(actual, private, shared os.FileMode, groupReadable bool) bool {
+	return actual == private || groupReadable && actual == shared
 }

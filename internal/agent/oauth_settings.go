@@ -16,7 +16,7 @@ type OAuthSettings struct {
 
 func readServer(file string, server *Server) error {
 	var fields map[string]any
-	if err := readJSON(file, &fields); err != nil {
+	if err := readConfigJSON(file, &fields); err != nil {
 		return err
 	}
 	if err := groupOAuthFields(fields); err != nil {

@@ -72,8 +72,12 @@ is an error. A malformed application prevents startup rather than being skipped.
 Relative file references resolve against the file containing the reference.
 Normalize directory paths using platform path utilities, including paths with
 single or repeated trailing separators; preserve filesystem roots and symlink
-refusal. Directories use mode 0700 and files use mode 0600, accessible to the MCP
-service account. Passwords belong exclusively in protected credential files.
+refusal. Configuration directories use mode `0750` and non-secret server, app
+and connection files use `0640`, owned by the MCP service account/group. Legacy
+`0700` directories and `0600` config files remain compatible. Credential files
+remain `0600`; credential directories may use `0700`. OAuth token state remains
+protected with `0700` directories and `0600` files. Passwords belong exclusively
+in protected credential files.
 The application file must not contain passwords, bearer tokens, or client secrets.
 
 Add files, validate the configuration, and restart the same executable to load
@@ -859,3 +863,11 @@ Examples are valid JSON and participate in configuration/database tests. Private
 acceptance includes acknowledged writes, row-bound rollback, dropped COMMIT
 replies and configuration-only app addition across a restart. Public ChatGPT
 linking and external proxy behavior remain unverified deployment work.
+
+### Configuration file permissions
+
+Non-secret server/application/connection files accept `0640` in `0750` configuration
+directories; legacy `0600` files and `0700` config directories remain compatible.
+Database/OAuth credentials remain `0600`. Credential directories may be0700.
+The OAuth token-state directory is protected `0700` with `0600` files.
+Do not make credential files group-readable to match application JSON permissions.

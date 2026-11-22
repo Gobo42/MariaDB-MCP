@@ -37,9 +37,12 @@ the contents of credentials and tokens.
 sudo bash deploy/install.sh
 ```
 
-It creates the unprivileged mcpagent account/group and mode-0700 directories:
- /etc/mariadb-mcp/, its apps.d/, connections/ and credentials/ children, and
- /var/lib/mariadb-mcp/. Existing files become mode 0600 with mcpagent ownership.
+It creates the unprivileged `mcpagent` account/group and configuration directories
+with mode `0750`. It keeps credential directories and `/var/lib/mariadb-mcp/`
+private (`0700`) because they contain secrets and OAuth tokens. Files become
+`0640` for `mcp.json`, `apps.d/` definitions and `connections/` JSON; credentials,
+token state and unclassified files remain `0600`. Ownership is `mcpagent:mcpagent`.
+Review an existing tree before using the helper: it repairs permissions recursively.
 
 2. Install the compiled executable:
 

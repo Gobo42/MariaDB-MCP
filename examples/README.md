@@ -33,8 +33,11 @@ For an inventory-only bundle, copy and rename these templates:
 | [Inventory connection](connections/inventory.example.json) | `connections/inventory.json` |
 | [Inventory credentials](credentials/inventory.example.json) | `credentials/inventory.json` |
 
-Create `config/local/`, `apps.d/`, `connections/` and `credentials/` as mode-0700
-directories, then give the copied files mode 0600. Adapt the server URL, callback,
+Create `config/local/`, `apps.d/` and `connections/` with mode `0750`. Use `0700`
+for `credentials/` and the OAuth token-state directory. Set non-secret server,
+app and connection JSON to `0640`; set credential and token files to `0600`.
+Legacy `0700` config directories and `0600` config files remain accepted.
+Adapt the server URL, callback,
 socket, database and password for your environment. Generate
 `config/local/oauth-credentials.json` using `prepare-auth`; the
 [OAuth credential template](oauth-credentials.example.json) only documents its
@@ -121,7 +124,9 @@ For Tapo, use the matching [app](apps.d/tapo.example.json),
 Edit the connection's socket and database for your host. In the protected
 credential file, replace `DATABASE_PASSWORD` with that account's actual password.
 The username must match `database_user` in the app definition. Keep directories
-mode 0700 and files mode 0600, owned by the MCP service account. The
+mode `0750` for configuration and `0700` for credentials and OAuth token state.
+Use `0640` for non-secret configuration files and `0600` for secrets, owned by
+the MCP service account. The
 [deployment permission helper](../deploy/README.md#prepare-files-and-verify)
 creates the standard directories and repairs their permissions.
 
@@ -215,3 +220,23 @@ reads, missing rows, permission failures and any permitted writes behave as
 documented. Use [private acceptance](../docs/private-acceptance.md) for isolated
 fixture verification. Keep application schema migrations and account provisioning
 under the application's ownership.
+
+## Weather Agent
+
+`apps.d/weather.example.json` exposes six fixed tools for the independent Weather
+Agent schema version2: registered locations, location-filtered latest readings,
+source-specific history, collection health,
+date-range request submission, and request progress. The canonical profile is
+maintained by Weather Agent under `examples/mcp/app.example.json`; acceptance
+checks keep this copy identical. Provision the schema with Weather Agent's SQL,
+not the inventory or Tapo scripts. Set the connection database to `weatheragent`
+and use the separate `weather_mcp` credentials.
+
+The app requires exact SELECT grants on `schema_migrations`, `location`,
+`measurements`, `collector_status`, and `backfill_requests`, plus INSERT on
+`backfill_requests` only. Scope `weather:read` authorizes five read tools;
+`weather:write` independently authorizes queue submission. A committed request is
+not completed historical retrieval. Follow the Weather Agent documentation for
+UUID retry handling, inclusive per-location calendar dates, source attribution, limits,
+and its no-current-sample-spool outage boundary. Installing this example does not
+authorize a production service change or expansion of an existing OAuth grant.
