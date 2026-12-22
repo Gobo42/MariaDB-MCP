@@ -144,9 +144,10 @@ Use /etc/mariadb-mcp/ for protected configuration and /var/lib/mariadb-mcp/ for
 durable token state. Native check validates the application accounts, exact grants,
 schemas and prepared metadata. The Tapo reader uses SELECT only on its four tables.
 
-The default listener is loopback-only. If your HTTPS proxy runs on a different
-host, configure listen with an interface and port reachable through your private
-network, and restrict access appropriately. Set public_base_url to your public
+The `listen` field is required. The examples use a loopback IP and port for a
+same-host proxy. If your HTTPS proxy runs on another host, configure `listen`
+with a private interface IP and port reachable by that proxy, and restrict
+access appropriately. Set public_base_url to your public
 HTTPS URL and `oauth.redirect_uris` to the exact callback supplied by your client.
 
 Preserve the public Host and Authorization headers. For example, nginx can use

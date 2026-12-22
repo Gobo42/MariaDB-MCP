@@ -5,10 +5,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"syscall"
 	"time"
+)
+
+const (
+	maxTokenRecords = 256
+	maxStateBytes   = 4 << 20
 )
 
 type Identity struct {
@@ -28,6 +34,8 @@ type record struct {
 	Grant   Grant     `json:"grant"`
 	Expires time.Time `json:"expires"`
 	Revoked bool      `json:"revoked"`
+	// Version 2 keeps replay evidence on the current refresh record.
+	Used []string `json:"used,omitempty"`
 }
 type snapshot struct {
 	Version  int      `json:"version"`
@@ -48,12 +56,13 @@ type storeIO struct {
 	syncDir func(string) error
 }
 type tokenStore struct {
-	mu        sync.Mutex
-	dir       string
-	snapshot  snapshot
-	lock      *os.File
-	suspended bool
-	io        storeIO
+	accessTTL, refreshTTL time.Duration
+	mu                    sync.Mutex
+	dir                   string
+	snapshot              snapshot
+	lock                  *os.File
+	suspended             bool
+	io                    storeIO
 }
 
 func initStore(dir string, id Identity) error {
@@ -70,13 +79,13 @@ func initStore(dir string, id Identity) error {
 	}
 	return nil
 }
-func openStore(dir string, id Identity) (*tokenStore, error) {
-	dir, e := privateDir(dir)
+func openConfiguredStore(settings OAuthSettings, id Identity) (*tokenStore, error) {
+	dir, e := privateDir(settings.StateDirectory)
 	if e != nil {
 		return nil, errPersistence
 	}
 	path := filepath.Join(dir, "oauth-state.json")
-	if _, e = readPrivate(path, 1048576); e != nil {
+	if _, e = readPrivate(path, maxStateBytes); e != nil {
 		return nil, errPersistence
 	}
 	lock, e := openFile(filepath.Join(dir, ".lock"), syscall.O_RDWR|syscall.O_CREAT)
@@ -91,24 +100,39 @@ func openStore(dir string, id Identity) (*tokenStore, error) {
 	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
 		return fail()
 	}
+	data, e := readPrivate(path, maxStateBytes)
 	var snap snapshot
-	if e = readJSON(path, &snap); e != nil || snap.Version != 1 || snap.Identity != id || snap.Records == nil || len(snap.Records) > 256 {
+	if e != nil || decode(data, &snap) != nil || (snap.Version != 1 && snap.Version != 2) || snap.Identity != id || snap.Records == nil || len(snap.Records) > maxTokenRecords {
 		return fail()
 	}
 	seen := map[string]bool{}
+	uniqueDigest := func(hash string) bool {
+		b, err := base64.RawURLEncoding.Strict().DecodeString(hash)
+		if err != nil || len(b) != 32 || len(hash) != 43 || seen[hash] {
+			return false
+		}
+		seen[hash] = true
+		return true
+	}
 	for _, r := range snap.Records {
-		b, e := base64.RawURLEncoding.DecodeString(r.Hash)
-		if e != nil || len(b) != 32 || r.Grant.Identity != id || seen[r.Hash] || len(r.Grant.Family) != 43 || len(r.Grant.Scopes) == 0 || len(r.Grant.Scopes) > 64 || r.Expires.IsZero() || r.Grant.FamilyExpires.IsZero() || r.Expires.After(r.Grant.FamilyExpires) || (r.Kind != "access" && r.Kind != "refresh" && r.Kind != "consumed") {
+		if !uniqueDigest(r.Hash) || r.Grant.Identity != id || len(r.Grant.Family) != 43 || len(r.Grant.Scopes) == 0 || len(r.Grant.Scopes) > 64 || r.Expires.IsZero() || r.Grant.FamilyExpires.IsZero() || r.Expires.After(r.Grant.FamilyExpires) || (r.Kind != "access" && r.Kind != "refresh" && r.Kind != "consumed") {
 			return fail()
 		}
-		seen[r.Hash] = true
+		for _, hash := range r.Used {
+			if snap.Version != 2 || r.Kind != "refresh" || !uniqueDigest(hash) {
+				return fail()
+			}
+		}
 		for _, s := range r.Grant.Scopes {
 			if s == "" || len(s) > 40 {
 				return fail()
 			}
 		}
 	}
-	return &tokenStore{dir: dir, snapshot: snap, lock: lock, io: storeIO{write: func(f *os.File, b []byte) error { _, e := f.Write(b); return e }, sync: func(f *os.File) error { return f.Sync() }, rename: os.Rename, syncDir: syncDir}}, nil
+	return &tokenStore{dir: dir, snapshot: snap, lock: lock,
+		accessTTL:  time.Duration(settings.AccessTokenLifetimeSeconds) * time.Second,
+		refreshTTL: time.Duration(settings.RefreshTokenLifetimeDays) * 24 * time.Hour,
+		io:         storeIO{write: func(f *os.File, b []byte) error { _, e := f.Write(b); return e }, sync: func(f *os.File) error { return f.Sync() }, rename: os.Rename, syncDir: syncDir}}, nil
 }
 func (s *tokenStore) close() {
 	s.mu.Lock()
@@ -124,7 +148,7 @@ func (s *tokenStore) publish(snap snapshot) error {
 		return errPersistence
 	}
 	b, e := json.Marshal(snap)
-	if e != nil || len(b) > 1048576 {
+	if e != nil || len(b) > maxStateBytes {
 		return errPersistence
 	}
 	dest := filepath.Join(s.dir, "oauth-state.json")
@@ -134,7 +158,7 @@ func (s *tokenStore) publish(snap snapshot) error {
 	}
 	temp := filepath.Join(s.dir, ".state-"+name)
 	publish := func() error {
-		if _, e := readPrivate(dest, 1048576); e != nil {
+		if _, e := readPrivate(dest, maxStateBytes); e != nil {
 			return e
 		}
 		f, e := openFile(temp, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL)
@@ -162,7 +186,7 @@ func (s *tokenStore) publish(snap snapshot) error {
 	return nil
 }
 func (s *tokenStore) clone(now time.Time) snapshot {
-	snap := snapshot{Version: 1, Identity: s.snapshot.Identity, Records: []record{}}
+	snap := snapshot{Version: s.snapshot.Version, Identity: s.snapshot.Identity, Records: []record{}}
 	for _, r := range s.snapshot.Records {
 		if r.Expires.After(now) {
 			r.Grant.Scopes = append([]string{}, r.Grant.Scopes...)
@@ -171,8 +195,8 @@ func (s *tokenStore) clone(now time.Time) snapshot {
 	}
 	return snap
 }
-func addTokens(snap *snapshot, g Grant, now time.Time) (Tokens, error) {
-	if len(snap.Records)+2 > 256 {
+func (s *tokenStore) addTokens(snap *snapshot, g Grant, now time.Time, used []string) (Tokens, error) {
+	if len(snap.Records)+2 > maxTokenRecords {
 		return Tokens{}, errPersistence
 	}
 	a, e := randomSecret()
@@ -183,11 +207,13 @@ func addTokens(snap *snapshot, g Grant, now time.Time) (Tokens, error) {
 	if e != nil {
 		return Tokens{}, e
 	}
-	expiry := now.Add(time.Hour)
+	expiry := now.Add(s.accessTTL)
 	if expiry.After(g.FamilyExpires) {
 		expiry = g.FamilyExpires
 	}
-	snap.Records = append(snap.Records, record{digest(a), "access", g, expiry, false}, record{digest(r), "refresh", g, g.FamilyExpires, false})
+	snap.Records = append(snap.Records,
+		record{Hash: digest(a), Kind: "access", Grant: g, Expires: expiry},
+		record{Hash: digest(r), Kind: "refresh", Grant: g, Expires: g.FamilyExpires, Used: used})
 	return Tokens{a, r, uint64(expiry.Sub(now) / time.Second), "Bearer", joinScopes(g.Scopes)}, nil
 }
 func joinScopes(scopes []string) string {
@@ -222,8 +248,8 @@ func (s *tokenStore) issue(scopes []string, now time.Time) (Tokens, error) {
 		return Tokens{}, e
 	}
 	snap := s.clone(now)
-	g := Grant{snap.Identity, unique, family, now.Add(7 * 24 * time.Hour)}
-	tok, e := addTokens(&snap, g, now)
+	g := Grant{snap.Identity, unique, family, now.Add(s.refreshTTL)}
+	tok, e := s.addTokens(&snap, g, now, nil)
 	if e != nil {
 		return Tokens{}, e
 	}
@@ -241,9 +267,15 @@ func (s *tokenStore) rotate(raw string, now time.Time) (Tokens, error) {
 	snap := s.clone(now)
 	hash := digest(raw)
 	index := -1
+	replay := false
 	for i, r := range snap.Records {
 		if r.Kind != "access" && equal(hash, r.Hash) {
 			index = i
+			replay = r.Kind == "consumed"
+			break
+		}
+		if slices.ContainsFunc(r.Used, func(old string) bool { return equal(hash, old) }) {
+			index, replay = i, true
 			break
 		}
 	}
@@ -251,7 +283,7 @@ func (s *tokenStore) rotate(raw string, now time.Time) (Tokens, error) {
 		return Tokens{}, errAuth
 	}
 	r := snap.Records[index]
-	if r.Kind == "consumed" {
+	if replay {
 		for i := range snap.Records {
 			if snap.Records[i].Grant.Family == r.Grant.Family {
 				snap.Records[i].Revoked = true
@@ -262,8 +294,9 @@ func (s *tokenStore) rotate(raw string, now time.Time) (Tokens, error) {
 		}
 		return Tokens{}, errAuth
 	}
-	snap.Records[index].Kind = "consumed"
-	tok, e := addTokens(&snap, r.Grant, now)
+	snap.Version = 2
+	snap.Records = slices.Delete(snap.Records, index, index+1)
+	tok, e := s.addTokens(&snap, r.Grant, now, append(slices.Clip(r.Used), r.Hash))
 	if e != nil {
 		return Tokens{}, e
 	}

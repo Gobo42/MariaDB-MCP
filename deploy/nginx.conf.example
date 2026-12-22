@@ -1,5 +1,7 @@
 # Later-use illustration only; not installed during private acceptance.
 # Replace the hostname, certificate paths and browser source allowlist.
+# Choose the public listen port and set both proxy_pass targets to the
+# reachable backend IP and port configured by listen in mcp.json.
 server {
     listen 443 ssl;
     server_name mcp.example.invalid;

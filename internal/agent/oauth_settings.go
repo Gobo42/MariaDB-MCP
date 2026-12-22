@@ -7,11 +7,20 @@ import (
 
 // OAuthSettings describes the selected authorization provider without storing secrets.
 type OAuthSettings struct {
-	Login           LoginSettings `json:"login"`
-	Provider        string        `json:"provider" required:"true"`
-	CredentialsFile string        `json:"credentials_file" required:"true"`
-	StateDirectory  string        `json:"state_directory"`
-	RedirectURIs    []string      `json:"redirect_uris" required:"true"`
+	Login                      LoginSettings `json:"login"`
+	Provider                   string        `json:"provider" required:"true"`
+	CredentialsFile            string        `json:"credentials_file" required:"true"`
+	StateDirectory             string        `json:"state_directory"`
+	RedirectURIs               []string      `json:"redirect_uris" required:"true"`
+	AccessTokenLifetimeSeconds int           `json:"access_token_lifetime_seconds"`
+	RefreshTokenLifetimeDays   int           `json:"refresh_token_lifetime_days"`
+}
+
+func defaultOAuthSettings() OAuthSettings {
+	return OAuthSettings{
+		StateDirectory: "/var/lib/mariadb-mcp", Login: LoginSettings{Method: "password"},
+		AccessTokenLifetimeSeconds: 3600, RefreshTokenLifetimeDays: 7,
+	}
 }
 
 func readServer(file string, server *Server) error {
@@ -48,6 +57,10 @@ func groupOAuthFields(fields map[string]any) error {
 }
 
 func (o OAuthSettings) validate() error {
+	if o.AccessTokenLifetimeSeconds < 300 || o.AccessTokenLifetimeSeconds > 3600 ||
+		o.RefreshTokenLifetimeDays < 1 || o.RefreshTokenLifetimeDays > 180 {
+		return errConfig
+	}
 	if o.Provider != "builtin" || o.CredentialsFile == "" || o.StateDirectory == "" || len(o.RedirectURIs) == 0 {
 		return errConfig
 	}

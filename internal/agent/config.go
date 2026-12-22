@@ -2,13 +2,13 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	js "github.com/santhosh-tekuri/jsonschema/v6"
-	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -368,14 +368,16 @@ func loadRegistry(file string) (*Registry, error) {
 	if e != nil {
 		return nil, e
 	}
-	r := &Registry{Server: Server{Listen: "127.0.0.1:8810", OAuth: OAuthSettings{StateDirectory: "/var/lib/mariadb-mcp", Login: LoginSettings{Method: "password"}}}}
+	r := &Registry{Server: Server{OAuth: defaultOAuthSettings()}}
 	if e = readServer(file, &r.Server); e != nil {
 		return nil, e
 	}
 	s := &r.Server
-	host, port, e := net.SplitHostPort(s.Listen)
-	pn, pe := strconv.Atoi(port)
-	if e != nil || pe != nil || pn < 0 || pn > 65535 || net.ParseIP(host) == nil || port == "" || s.Version != 1 {
+	listen, e := netip.ParseAddrPort(s.Listen)
+	if e != nil || listen.Port() == 0 || listen.Addr().Zone() != "" {
+		return nil, fmt.Errorf("%w: listen requires an IP address and port 1..65535", errConfig)
+	}
+	if s.Version != 1 {
 		return nil, errConfig
 	}
 	u, e := url.Parse(s.PublicBaseURL)

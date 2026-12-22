@@ -39,6 +39,62 @@ func TestNestedOAuthMatchesLegacyConfiguration(t *testing.T) {
 	}
 }
 
+func TestOAuthLifetimeSettings(t *testing.T) {
+	_, file, fields := nestedOAuthFixture(t)
+	r, err := loadRegistry(file)
+	if err != nil || r.Server.OAuth.AccessTokenLifetimeSeconds != 3600 || r.Server.OAuth.RefreshTokenLifetimeDays != 7 {
+		t.Fatal("legacy defaults changed", err)
+	}
+	settings := fields["oauth"].(map[string]any)
+	settings["access_token_lifetime_seconds"] = 900
+	settings["refresh_token_lifetime_days"] = 180
+	privateJSON(t, file, fields)
+	r, err = loadRegistry(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = initStore(r.Server.OAuth.StateDirectory, identity(r)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := openConfiguredStore(r.Server.OAuth, identity(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	now := time.Now().UTC()
+	first, err := s.issue([]string{"inventory:read"}, now)
+	if err != nil || first.ExpiresIn != 900 {
+		t.Fatal("wrong configured access lifetime", err)
+	}
+	end := now.Add(180 * 24 * time.Hour)
+	last, err := s.rotate(first.RefreshToken, end.Add(-time.Minute))
+	if err != nil || last.ExpiresIn != 60 {
+		t.Fatal("access not capped at family deadline", err)
+	}
+	if _, err = s.access(last.AccessToken, end); err != errAuth {
+		t.Fatal("access survived day 180")
+	}
+	if _, err = s.rotate(last.RefreshToken, end); err != errAuth {
+		t.Fatal("refresh extended the original deadline")
+	}
+}
+
+func TestInvalidOAuthLifetimes(t *testing.T) {
+	for field, values := range map[string][]any{
+		"access_token_lifetime_seconds": {nil, "3600", 0, 299, 3601, 300.5},
+		"refresh_token_lifetime_days":   {nil, "180", 0, -1, 181, 7.5},
+	} {
+		_, file, fields := nestedOAuthFixture(t)
+		for _, v := range values {
+			fields["oauth"].(map[string]any)[field] = v
+			privateJSON(t, file, fields)
+			if _, err := loadRegistry(file); err == nil {
+				t.Fatalf("accepted %s=%v", field, v)
+			}
+		}
+	}
+}
+
 func TestNestedOAuthConfigurationBoundaries(t *testing.T) {
 	cases := []struct {
 		name string

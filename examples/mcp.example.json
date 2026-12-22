@@ -5,6 +5,8 @@
   "apps_directory": "apps.d",
   "oauth": {
     "provider": "builtin",
+    "access_token_lifetime_seconds": 3600,
+    "refresh_token_lifetime_days": 7,
     "credentials_file": "oauth-credentials.json",
     "state_directory": "/var/lib/mariadb-mcp",
     "redirect_uris": [

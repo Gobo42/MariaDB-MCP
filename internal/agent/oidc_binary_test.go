@@ -204,6 +204,8 @@ func TestOIDCPackagedBinaryMigration(t *testing.T) {
 	before, _ := os.ReadFile(statePath)
 	privateJSON(t, filepath.Join(root, "idp.json"), oidcCredentials{"upstream-client", "upstream-secret"})
 	settings["oauth"] = map[string]any{"provider": "builtin", "credentials_file": settings["oauth_credentials_file"], "state_directory": settings["state_directory"], "redirect_uris": settings["redirect_uris"], "login": map[string]any{"method": "oidc", "issuer": provider.server.URL, "credentials_file": "idp.json", "allowed_subjects": []string{"owner-subject"}, "token_endpoint_auth_method": "client_secret_post"}}
+	settings["oauth"].(map[string]any)["refresh_token_lifetime_days"] = 180
+	settings["oauth"].(map[string]any)["access_token_lifetime_seconds"] = 3600
 	for _, key := range []string{"oauth_credentials_file", "state_directory", "redirect_uris"} {
 		delete(settings, key)
 	}
@@ -214,7 +216,24 @@ func TestOIDCPackagedBinaryMigration(t *testing.T) {
 		t.Fatal("mode migration reset token state")
 	}
 	nativeOIDCTools(t, client, base, old.AccessToken)
+	issued := time.Now()
 	fresh := nativeOIDCGrant(t, client, base, provider)
+	var saved snapshot
+	if err := readJSON(statePath, &saved); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, record := range saved.Records {
+		if record.Hash == digest(fresh.RefreshToken) {
+			found = true
+			if record.Expires.Before(issued.Add(180*24*time.Hour)) || record.Expires.After(time.Now().Add(180*24*time.Hour)) {
+				t.Fatal("native OIDC grant did not receive 180 days")
+			}
+		}
+	}
+	if !found || fresh.ExpiresIn != 3600 {
+		t.Fatal("missing native grant or wrong access lifetime")
+	}
 	nativeOIDCTools(t, client, base, fresh.AccessToken)
 	response, err := client.PostForm(base+"/agent/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {"client"}, "client_secret": {"secret"}, "resource": {"https://example.invalid/agent/mcp"}, "refresh_token": {old.RefreshToken}})
 	if err != nil {

@@ -71,7 +71,7 @@ func Run(args []string) error {
 	if e != nil {
 		return e
 	}
-	store, e := openStore(registry.Server.OAuth.StateDirectory, id)
+	store, e := openConfiguredStore(registry.Server.OAuth, id)
 	if e != nil {
 		return e
 	}

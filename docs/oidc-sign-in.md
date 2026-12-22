@@ -125,3 +125,20 @@ behavior. Global SSO logout, immediate IdP-driven revocation, multi-user roles,
 SAML, encrypted ID tokens, and provider-specific extensions are outside this
 implementation. Keep ChatGPT's authentication setup pointed at MCP's own OAuth
 metadata; upstream OIDC sign-in does not turn MCP into an OIDC identity provider.
+
+## Authentik registration
+
+Create a dedicated confidential OAuth2/OpenID Connect application with the
+authorization-code grant, S256 PKCE and the exact MCP `/oauth/oidc/callback` URI.
+Select an asymmetric RSA signing key, disable ID-token encryption and use the
+per-provider issuer mode. Configure only the `openid` scope mapping. Bind the
+application to the intended account and configure its exact stable subject in
+MCP's allowlist; username/email alone does not establish that subject.
+
+For slug `mariadb-mcp`, the issuer is
+`https://identity.example.invalid/application/o/mariadb-mcp/`; replace the hostname
+and confirm it against discovery. Without a signing key Authentik uses HS256,
+which MCP refuses. Global issuer mode has a different discovery location and is
+not suitable for this issuer-based setup. Use the generic configuration and
+activation procedure above, keeping MCP scopes and token state unchanged.
+See [Authentik's provider reference](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/).

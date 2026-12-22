@@ -91,6 +91,10 @@ read or write scopes to approve them, or uncheck scopes you do not want to grant
 The issued token contains exactly the selected scopes; existing tokens and
 refreshes keep their previous permissions. Restart after changing app files.
 
+The [OAuth settings](docs/oauth-configuration.md) also control access-token
+lifetimes and the interval between sign-ins. New grants default to seven days
+and can last up to 180 days. Refreshing keeps the original deadline.
+
 OAuth settings are grouped under `oauth` in `mcp.json`, with
 `"provider": "builtin"` preserving the built-in login, consent, and token behavior.
 Existing flat version-1 configurations remain supported. See
